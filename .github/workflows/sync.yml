@@ -108,7 +108,10 @@ jobs:
 
           # 额外并入 adall 的 domain_suffix（不带点：匹配该域名本身及所有子域）
           AD_EXTRA_SUFFIX=(push-ads-cn.heytapmobi.com)
-
+          
+          # 【从 adall 里剔除的域名】仅 c 分支使用，在 adall 合并完成之后执行（m 分支的 adall.mrs、g 分支 geosite.dat 里的 ADALL 会同步生效）
+          AD_EXCLUDE=(ads.google.com)
+          
           # 名称以这些结尾的规则集，全部并入 cnall（上面 AD_EXTRA 里的除外）
           CN_SUFFIX=(@cn)
 
@@ -1375,7 +1378,12 @@ jobs:
             keep_old adall
             keep_old adipall
           fi
-
+          
+          # 第六步半：从 adall 里剔除 AD_EXCLUDE 列出的域名（adall 合并成功或沿用旧版都会执行；m、g 分支随 c 分支同步）
+          if [ "${#AD_EXCLUDE[@]}" -gt 0 ]; then
+            exclude_domains adall "${AD_EXCLUDE[@]}"
+          fi
+          
           # 第七步：合并 proxy = lyc 的 geolocation-!cn（已按 BASE_FIX 改名为 proxy）+ DustinWin 的 proxy2 + QuixoticHeart 的 proxy3
           #         + PROXY_EXTRA 里的规则集（gfw）+ 所有以 PROXY_SUFFIX（@!cn）结尾的规则集
           # 这些规则集里的 ip 规则会被拆出来，并入 proxyip（不存在则新建；没有 ip 规则则不新建）
