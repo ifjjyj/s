@@ -95,7 +95,7 @@ jobs:
           # 输出名和某个输入同名时（proxy、cnall、cnip），该文件会被合并结果替换
           # 合并失败则保持原样
 
-          # 指定并入 adall 的规则集，和 ad、ads2、adrules 的域名部分一起合并
+          # 指定并入 adall 的规则集，和 ad、ads2 的域名部分一起合并（adrules 因误杀较多，不再并入 adall）
           # 这里的名称优先于下面的后缀规则：即使以 @cn 结尾（如 telemetry@cn），也并入 adall 而不是 cnall
           AD_EXTRA=(
             telemetry telemetry@ads telemetry@cn telemetry@telemetry
@@ -103,8 +103,15 @@ jobs:
             ads-and-telemetry ads-and-telemetry@ads ads-and-telemetry@cn ads-and-telemetry@telemetry
           )
 
-          # 名称以这些结尾的规则集，全部并入 adall
+          # 名称以这些结尾的规则集，全部并入 adall（AD_SKIP 里的除外）
           AD_SUFFIX=(@ads @telemetry)
+
+          # 【不并入 adall 的规则集】写 c 分支里的最终名称；无论是 AD_EXTRA 指定的，还是被 AD_SUFFIX 后缀匹配到的，都会被排除
+          # 只影响 adall 的合并输入：这些规则集的原文件照常保留在 c 分支，也不影响它们参与 cnall / proxy 等其他合并
+          # 名称在 c 分支里不存在时自动忽略，无需任何处理
+          #   - httpdns-cn@ads：lyc 的 category-httpdns-cn@ads，会被 @ads 后缀匹配到，所以需要在这里排除
+          #   - httpdns-cn / httpdns3：本来就没有并入 adall（不在 AD_EXTRA，也不以 @ads / @telemetry 结尾），不用写
+          AD_SKIP=(httpdns-cn@ads)
 
           # 额外并入 adall 的 domain_suffix（不带点：匹配该域名本身及所有子域）
           AD_EXTRA_SUFFIX=(push-ads-cn.heytapmobi.com)
@@ -934,6 +941,24 @@ jobs:
             fi
           }
 
+          # build_adipall：adipall 只取 adrules（QuixoticHeart）里的 ip 规则
+          # adrules 的域名部分不并入 adall，所以不能再走 merge_group；这里单独拆出 ip 部分，去重并合并相邻网段
+          # 依赖：SB 已安装；成功时替换 out-c 里的 adipall.srs / .json，失败返回 1 且不改动 out-c
+          build_adipall() {
+            local c="$WORK/out-c" tmp="$WORK/group-adipall" src="$QH_DIR/adrules.srs"
+            [ -f "$src" ] || { echo "::warning::找不到 adrules.srs，无法生成 adipall"; return 1; }
+            rm -rf "$tmp"; mkdir -p "$tmp/in" "$tmp/dom" "$tmp/res"
+            "$SB" rule-set decompile "$src" -o "$tmp/in/in1.json" || return 1
+            python3 "$WORK/split_ip.py" "$tmp/dom" "$tmp/ip.json" "$tmp/in/in1.json" || return 1
+            [ -s "$tmp/ip.json" ] || { echo "::warning::adrules 里没有 ip 规则，adipall 不生成"; return 1; }
+            python3 "$WORK/merge_ip.py" "$tmp/res/adipall.json" "$tmp/ip.json" || return 1
+            "$SB" rule-set compile "$tmp/res/adipall.json" -o "$tmp/res/adipall.srs" || return 1
+            rm -f "$c/adipall.srs" "$c/adipall.json"
+            put "$tmp/res/adipall.json" "$c/adipall.json"
+            put "$tmp/res/adipall.srs"  "$c/adipall.srs"
+            echo "adipall 已由 adrules 的 ip 规则生成"
+          }
+
           # list_by_suffix <后缀1> [后缀2 ...]
           # 列出 c 分支目录（out-c）里名称（去掉 .srs / .json）以任一后缀结尾的规则集，去重（.srs 和 .json 同名只算一个），
           # 结果放在全局数组 LIST 里；AD_EXTRA 里的名称不会列出（它们已经指定并入 adall）
@@ -1239,8 +1264,8 @@ jobs:
           # 分支 c：lyc8503/sing-box-rules 两个分支的全部规则文件（.json + .srs）
           #         + DustinWin sing-box-ruleset 的全部规则文件（名称后加 2）
           #         + QuixoticHeart singbox/version5 的全部规则文件（名称后加 3）
-          #         + 合并去重生成的 adall（ad + ads2 + adrules 的域名部分）
-          #         + 从 adrules 拆出的 ip 规则 adipall（注意：adip 是安道尔 geoip，不能用这个名字）
+          #         + 合并去重生成的 adall（ad + ads2 + 指定规则集的域名部分；adrules 不再参与）
+          #         + 只从 adrules 拆出 ip 规则 adipall（注意：adip 是安道尔 geoip，不能用这个名字）
           # 所有合并（adall / proxy / cnall）遇到 ip 规则都会拆出来单独作为规则集，名称是 <输出名>ip（见 ip_name_of）
           # 命名规则：
           #   rule-set-geosite 分支：geosite-xxx.*          -> xxx.*     （手动项见 SITE_FIX / BASE_FIX）
@@ -1251,8 +1276,8 @@ jobs:
           #   最后再用 SagerNet 的 geoip-cn.srs 覆盖为 cnip.srs
           #   DustinWin：xxx.srs / xxx.json -> xxx2.srs / xxx2.json（特殊项见 dw_name）
           #   QuixoticHeart：xxx.srs / xxx.json -> xxx3.srs / xxx3.json
-          #   adall.srs / adall.json：ad、ads2、adrules 的域名部分、AD_EXTRA 里的规则集、所有 @ads / @telemetry 结尾的规则集、
-          #                           AD_EXTRA_SUFFIX 里的额外域名，合并去重后的结果
+          #   adall.srs / adall.json：ad、ads2、AD_EXTRA 里的规则集、所有 @ads / @telemetry 结尾的规则集、
+          #                           AD_EXTRA_SUFFIX 里的额外域名，合并去重后的结果（AD_SKIP 里的规则集除外）
           #   proxy.srs / proxy.json：lyc 的 geolocation-!cn + DustinWin 的 proxy2 + QuixoticHeart 的 proxy3 合并后的结果
           #                           + gfw（并入后原文件保留）+ 所有以 @!cn 结尾的规则集（见 PROXY_SUFFIX）
           #   proxyip.srs / proxyip.json：上述规则集里的 ip 规则（有才生成）
@@ -1261,7 +1286,7 @@ jobs:
           #   cnall.srs / cnall.json：lyc 的 china-list + CN_EXTRA 里的规则集（tld-cn，并入后原文件保留）+ 所有以 @cn 结尾的规则集合并后的结果
           #                           + 所有以 -cn / -cn2 / -cn3 结尾的规则集里的域名规则（见 CN_DASH_SUFFIX）
           #   cnip.srs / cnip.json：SagerNet 的 geoip-cn + 所有以 -cn / -cn2 / -cn3 结尾的规则集里的 ip 规则，合并去重后的结果
-          #   adipall.srs / adipall.json：adrules 里的全部 ip 规则（以及其他合并输入里的 ip 规则）
+          #   adipall.srs / adipall.json：adrules 里的全部 ip 规则（只取 ip，其域名部分不并入 adall）
           #   ff.srs / ff.json：fakeip-filter-lite2 + fakeip-filter2 + fake-ip-filter3 合并去重后的结果（见 EXTRA_MERGE）
           #   prime.srs / prime.json：primevideo + primevideo2 + primevideo3 合并去重后的结果（见 EXTRA_MERGE）
           #   上面两个合并里如果有 ip 规则，会拆出来单独作为 ffip / primeip（没有则不生成）
@@ -1350,14 +1375,15 @@ jobs:
           optimize_dir "$WORK/out-c" c
 
           # 第六步：合并 adall（同时生成 adipall）
-          #   adall = ad（lyc 的 category-ads-all）+ ads2（DustinWin 的 ads）+ adrules（同步自 QuixoticHeart）的域名部分
+          #   adall = ad（lyc 的 category-ads-all）+ ads2（DustinWin 的 ads）的域名部分
           #           + AD_EXTRA 里的规则集 + 所有以 AD_SUFFIX（@ads / @telemetry）结尾的规则集 + AD_EXTRA_SUFFIX 里的额外域名
-          #   adipall = adrules 里的 ip 规则（merge_group 自动拆出；其他输入里如果也有 ip 规则，会一起并入）
+          #   adipall = 只取 adrules（QuixoticHeart）里的 ip 规则，由 build_adipall 单独生成
+          #   adrules 的域名部分不并入 adall：它把 httpdns 之类的域名也拦了，会导致美团等 app 无法正常使用
           #   所有参与合并的规则集原文件都保留
           # 任何一步失败都不中断同步，而是沿用远端 c 分支上一次的版本
           ADTMP="$WORK/adrules-split"; rm -rf "$ADTMP"; mkdir -p "$ADTMP"
           if install_singbox; then
-            ad_inputs=("$WORK/out-c/ad.srs" "$WORK/out-c/ads2.srs" "$QH_DIR/adrules.srs")
+            ad_inputs=("$WORK/out-c/ad.srs" "$WORK/out-c/ads2.srs")
             # 额外的 domain_suffix 写成一个临时 json，作为合并输入之一
             if [ "${#AD_EXTRA_SUFFIX[@]}" -gt 0 ]; then
               sfx=""
@@ -1366,19 +1392,34 @@ jobs:
               ad_inputs+=("$ADTMP/ad-extra-suffix.json")
             fi
             list_by_suffix "${AD_SUFFIX[@]}"
-            if merge_group adall "${ad_inputs[@]}" "${AD_EXTRA[@]}" "${LIST[@]}"; then
-              echo "adall 合并完成（指定规则集 ${#AD_EXTRA[@]} 个，后缀匹配规则集 ${#LIST[@]} 个，额外 domain_suffix ${#AD_EXTRA_SUFFIX[@]} 条）"
+            # 指定规则集 + 后缀匹配规则集，剔除 AD_SKIP 里的（不存在的名称不用管，merge_group 本来就会警告并跳过）
+            ad_sets=()
+            for n in "${AD_EXTRA[@]}" "${LIST[@]}"; do
+              if [[ " ${AD_SKIP[*]} " == *" $n "* ]]; then
+                if has_set "$n"; then echo "::notice::adall 合并：按 AD_SKIP 排除 $n"; fi
+              else
+                ad_sets+=("$n")
+              fi
+            done
+            if merge_group adall "${ad_inputs[@]}" "${ad_sets[@]}"; then
+              echo "adall 合并完成（指定和后缀匹配的规则集共 ${#ad_sets[@]} 个，额外 domain_suffix ${#AD_EXTRA_SUFFIX[@]} 条）"
             else
-              echo "::warning::adall / adipall 合并失败，沿用远端 c 分支上一次的版本"
+              echo "::warning::adall 合并失败，沿用远端 c 分支上一次的版本"
               keep_old adall
-              keep_old adipall
             fi
           else
-            echo "::warning::sing-box 安装失败，adall 和 adipall 沿用远端 c 分支上一次的版本"
+            echo "::warning::sing-box 安装失败，adall 沿用远端 c 分支上一次的版本"
             keep_old adall
-            keep_old adipall
           fi
           
+          # 第六步前半：adipall 单独生成（只取 adrules 的 ip 规则）；失败沿用远端 c 分支上一次的版本
+          if install_singbox && build_adipall; then
+            :
+          else
+            echo "::warning::adipall 生成失败，沿用远端 c 分支上一次的版本"
+            keep_old adipall
+          fi
+
           # 第六步半：从 adall 里剔除 AD_EXCLUDE 列出的域名（adall 合并成功或沿用旧版都会执行；m、g 分支随 c 分支同步）
           if [ "${#AD_EXCLUDE[@]}" -gt 0 ]; then
             exclude_domains adall "${AD_EXCLUDE[@]}"
