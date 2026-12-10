@@ -154,7 +154,6 @@ jobs:
           #   - 一条规则的域名条件被删光时，整条规则丢弃
           # 清空这个数组（PROXY_EXCLUDE=()）即可关闭该功能
           PROXY_EXCLUDE=(
-            snssdk.com
             ttwebview.com
             p1-tt.byteimg.com
             p1-tt-ipv6.byteimg.com
@@ -1773,7 +1772,7 @@ jobs:
           # ------------------------------------------------------------
 
           # 只收录客户端用到的规则集（空 = 全部收录，但 c 分支约 2000 个规则集，文件会非常大）
-          GEO_NAMES="adall anthropic openai gemini meta xai youtube play telegram twitter discord netflix disney spotify tiktok primevideo hulu abema bahamut reddit linkedin twitch github slack notion stall paypal crypto amazon bytedance apple microsoft google media ai pt gfw games dev proxy apple-cn tld-cn geo-cn cnall adipall cnip telegramip"
+          GEO_NAMES="adall anthropic openai gemini meta xai youtube play telegram twitter discord netflix disney spotify tiktok prime hulu abema bahamut reddit linkedin twitch github slack notion stall paypal crypto amazon bytedance apple microsoft google media ai pt gfw games dev proxy apple-cn tld-cn geo-cn cnall adipall cnip telegramip"
 
           # 库里改名：源规则集=库里的名称（c 分支另有一个 cn 规则集，已被这里的 cn 取代，不会重复收录）
           GEO_RENAME="cnall=cn cnip=cn"
