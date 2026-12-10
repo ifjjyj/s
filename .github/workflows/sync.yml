@@ -80,6 +80,7 @@ jobs:
           #   - category-cas            -> casc（避免与 cas 撞名，原先自动命名为 casall）
           #   - category-speedtest      -> stall（避免与 speedtest 撞名，原先自动命名为 speedtestall；
           #                                       category-speedtest@ads 会自动变成 stall@ads）
+          #   - nbcuniversal            -> nbc（@属性 自动保留，如 nbcuniversal@ads -> nbc@ads）
           declare -A BASE_FIX=(
             [category-cryptocurrency]=crypto
             [geolocation-cn]=geo-cn
@@ -87,6 +88,7 @@ jobs:
             [china-list]=cnall
             [category-cas]=casc
             [category-speedtest]=stall
+            [nbcuniversal]=nbc
           )
 
           # 【c 分支的合并规则】仅 c 分支使用，写的都是 c 分支里最终的名称
